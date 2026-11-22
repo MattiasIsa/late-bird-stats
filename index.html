@@ -20,10 +20,12 @@
 <style>
 html,body{margin:0;background:#060b14}
 #dash-root{position:relative;z-index:1}
-#dash-root .lbz{border-radius:0;min-height:100vh;background:none}
-/* the night sky sits fixed behind everything; stars drift and twinkle on top of it */
-.lbs-sky{position:fixed;inset:0;z-index:0;background-color:var(--lb-abyss);background-image:var(--lb-sky);pointer-events:none}
-.lbs-sky canvas{position:absolute;inset:0;width:100%;height:100%}
+#dash-root .lbz{border-radius:0;min-height:100vh}
+/* the long sky (dark at the top, bright at the bottom) scrolls with the page; stars drift and twinkle in front of it */
+#lbs-stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#dash-root .lbz-screen,#dash-root .lbz-all{z-index:1}
+/* the rolling count-up overlay is centred like the number it stands in for */
+#dash-root .lbz-roll>.lbz-ghost{left:50%;transform:translateX(-50%)}
 /* centred column */
 #dash-root .lbz-screen,#dash-root .lbz-all{padding-inline:max(clamp(36px,9vw,120px),calc((100% - 1040px) / 2));text-align:center}
 #dash-root .lbz-line,#dash-root .lbz-small,#dash-root .lbz-split,#dash-root .lbz-post,#dash-root .lbz-nights,#dash-root .lbz-detail,
@@ -61,49 +63,6 @@ window.dash = (() => {
 })();</script>
 </head>
 <body>
-<div class="lb-sky lbs-sky" aria-hidden="true"><canvas id="lbs-stars"></canvas></div>
-<script>
-(() => {
-  const cv = document.getElementById('lbs-stars'), cx = cv.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W = 0, H = 0, dpr = 1, S = [], shoot = null, last = 0;
-  const make = () => {
-    dpr = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
-    cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(420, W * H / 3600));
-    S = Array.from({length: n}, () => {
-      const z = Math.random();
-      return {x: Math.random() * W, y: Math.random() * H * 0.92, z, r: 0.35 + z * z * 1.5,
-        a: 0.25 + z * 0.65, f: 0.4 + Math.random() * 1.6, p: Math.random() * 6.28, warm: Math.random() < 0.07,
-        tw: Math.random() < 0.18};
-    });
-  };
-  const draw = (t) => {
-    const dt = Math.min(64, t - last || 16); last = t;
-    cx.clearRect(0, 0, W, H);
-    for (const s of S) {
-      if (!still) { s.x += dt * 0.004 * (0.2 + s.z); if (s.x > W + 4) { s.x = -4; s.y = Math.random() * H * 0.92; } }
-      const k = still ? 1 : s.tw ? 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t / 1000 * s.f + s.p)), 6) * 1.6 : 0.75 + 0.25 * Math.sin(t / 1000 * s.f + s.p);
-      const a = Math.min(1, s.a * k), r = s.r * (s.tw ? 0.8 + k * 0.5 : 1);
-      cx.fillStyle = s.warm ? 'rgba(255,217,184,' + a + ')' : 'rgba(235,246,250,' + a + ')';
-      cx.beginPath(); cx.arc(s.x, s.y, r, 0, 6.2832); cx.fill();
-      if (s.tw && k > 1) { cx.fillStyle = 'rgba(235,246,250,' + (k - 1) * 0.35 + ')'; cx.beginPath(); cx.arc(s.x, s.y, r * 3.5, 0, 6.2832); cx.fill(); }
-    }
-    if (!still) {
-      if (!shoot && Math.random() < dt / 9000) shoot = {x: Math.random() * W * 0.8, y: Math.random() * H * 0.4, l: 0, v: 0.5 + Math.random() * 0.4};
-      if (shoot) {
-        shoot.l += dt * shoot.v; const L = shoot.l, len = 90, x = shoot.x + L, y = shoot.y + L * 0.45, fade = Math.max(0, 1 - L / 700);
-        const g = cx.createLinearGradient(x - len, y - len * 0.45, x, y);
-        g.addColorStop(0, 'rgba(235,246,250,0)'); g.addColorStop(1, 'rgba(235,246,250,' + 0.8 * fade + ')');
-        cx.strokeStyle = g; cx.lineWidth = 1.2; cx.beginPath(); cx.moveTo(x - len, y - len * 0.45); cx.lineTo(x, y); cx.stroke();
-        if (fade <= 0) shoot = null;
-      }
-      requestAnimationFrame(draw);
-    }
-  };
-  make(); requestAnimationFrame(draw);
-  let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { make(); if (still) requestAnimationFrame(draw); }, 150); });
-})();</script>
 <div id="dash-root">
 <style>
 #dash-root{--dash-gutter:0}
@@ -249,7 +208,7 @@ window.dash = (() => {
 @media print{.lbz-rail{display:none}.lbz-screen{min-height:0;break-before:page}.lbz-all{break-before:page}}
 </style>
 
-<div class="lbz lb-sky is-anim" id="lbz">
+<div class="lbz lb-sky is-anim" id="lbz"><canvas id="lbs-stars" aria-hidden="true"></canvas>
   <div class="lbz-v" aria-hidden="true">LATE BIRD · 夜</div>
   <nav class="lbz-rail" aria-label="Jump to a screen">
     <button data-to="top" aria-label="Season total"></button>
@@ -871,5 +830,51 @@ dash.draw('map', {
 </script>
 
 </div>
+<script>
+(() => {
+  const cv = document.getElementById('lbs-stars'), cx = cv.getContext('2d');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, dpr = 1, S = [], shoot = null, last = 0;
+  const make = () => {
+    dpr = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(420, W * H / 3600));
+    S = Array.from({length: n}, () => {
+      const z = Math.random();
+      return {x: Math.random() * W, y: Math.random() * H * 0.92, z, r: 0.35 + z * z * 1.5,
+        a: 0.25 + z * 0.65, f: 0.4 + Math.random() * 1.6, p: Math.random() * 6.28, warm: Math.random() < 0.07,
+        tw: Math.random() < 0.18};
+    });
+  };
+  const draw = (t) => {
+    const dt = Math.min(64, t - last || 16); last = t;
+    cx.clearRect(0, 0, W, H);
+    // stars fade a little as you scroll down into the brighter sky
+    const dawn = 1 - 0.55 * Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - H));
+    cx.globalAlpha = dawn;
+    for (const s of S) {
+      if (!still) { s.x += dt * 0.004 * (0.2 + s.z); if (s.x > W + 4) { s.x = -4; s.y = Math.random() * H * 0.92; } }
+      const k = still ? 1 : s.tw ? 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(t / 1000 * s.f + s.p)), 6) * 1.6 : 0.75 + 0.25 * Math.sin(t / 1000 * s.f + s.p);
+      const a = Math.min(1, s.a * k), r = s.r * (s.tw ? 0.8 + k * 0.5 : 1);
+      cx.fillStyle = s.warm ? 'rgba(255,217,184,' + a + ')' : 'rgba(235,246,250,' + a + ')';
+      cx.beginPath(); cx.arc(s.x, s.y, r, 0, 6.2832); cx.fill();
+      if (s.tw && k > 1) { cx.fillStyle = 'rgba(235,246,250,' + (k - 1) * 0.35 + ')'; cx.beginPath(); cx.arc(s.x, s.y, r * 3.5, 0, 6.2832); cx.fill(); }
+    }
+    if (!still) {
+      if (!shoot && Math.random() < dt / 9000) shoot = {x: Math.random() * W * 0.8, y: Math.random() * H * 0.4, l: 0, v: 0.5 + Math.random() * 0.4};
+      if (shoot) {
+        shoot.l += dt * shoot.v; const L = shoot.l, len = 90, x = shoot.x + L, y = shoot.y + L * 0.45, fade = Math.max(0, 1 - L / 700);
+        const g = cx.createLinearGradient(x - len, y - len * 0.45, x, y);
+        g.addColorStop(0, 'rgba(235,246,250,0)'); g.addColorStop(1, 'rgba(235,246,250,' + 0.8 * fade + ')');
+        cx.strokeStyle = g; cx.lineWidth = 1.2; cx.beginPath(); cx.moveTo(x - len, y - len * 0.45); cx.lineTo(x, y); cx.stroke();
+        if (fade <= 0) shoot = null;
+      }
+      requestAnimationFrame(draw);
+    }
+  };
+  make(); requestAnimationFrame(draw);
+  if (still) addEventListener('scroll', () => requestAnimationFrame(draw), {passive: true});
+  let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { make(); if (still) requestAnimationFrame(draw); }, 150); });
+})();</script>
 </body>
 </html>
